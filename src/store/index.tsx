@@ -1,0 +1,260 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { uid } from '@/utils';
+import { createSeed } from './seed';
+import type {
+  Attempt,
+  DailyReport,
+  Database,
+  LibraryDoc,
+  NewsItem,
+  Proposal,
+  Question,
+  Test,
+  User,
+} from './types';
+
+/**
+ * Lớp dữ liệu của bản demo: toàn bộ dữ liệu lưu trong AsyncStorage trên thiết bị.
+ * Khi có backend thật, chỉ cần thay phần thân các action bên dưới bằng lời gọi API —
+ * các màn hình chỉ dùng hook useData() nên không phải sửa.
+ */
+
+const DB_KEY = 'infohub.db.v1';
+const SESSION_KEY = 'infohub.session';
+
+type Upsert<T> = Omit<T, 'id' | 'createdAt' | 'updatedAt'> & { id?: string };
+
+interface DataCtx {
+  ready: boolean;
+  db: Database;
+  user: User | null;
+  isAdmin: boolean;
+  login: (username: string, password: string) => boolean;
+  logout: () => void;
+  resetDemo: () => void;
+  userName: (id: string) => string;
+  // Thư viện
+  saveDoc: (d: Upsert<LibraryDoc>) => string;
+  deleteDoc: (id: string) => void;
+  toggleFavorite: (docId: string) => void;
+  isFavorite: (docId: string) => boolean;
+  // Tin tức
+  saveNews: (n: Upsert<NewsItem>) => string;
+  deleteNews: (id: string) => void;
+  // Báo cáo
+  saveDailyReport: (r: Pick<DailyReport, 'date' | 'done' | 'plan' | 'issues' | 'hours'> & { id?: string }) => void;
+  submitProposal: (p: Pick<Proposal, 'category' | 'title' | 'content' | 'month'>) => void;
+  markReportRead: (id: string) => void;
+  markProposalRead: (id: string) => void;
+  // Kiểm tra
+  saveQuestion: (q: Omit<Question, 'id'> & { id?: string }) => string;
+  deleteQuestion: (id: string) => void;
+  saveTest: (t: Omit<Test, 'id' | 'createdAt'> & { id?: string }) => string;
+  deleteTest: (id: string) => void;
+  submitAttempt: (a: Omit<Attempt, 'id' | 'userId' | 'correct' | 'total'>) => Attempt;
+}
+
+const Ctx = createContext<DataCtx | null>(null);
+
+export function DataProvider({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [db, setDb] = useState<Database>(createSeed);
+  const [userId, setUserId] = useState<string | null>(null);
+  const loaded = useRef(false);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [raw, session] = await Promise.all([
+          AsyncStorage.getItem(DB_KEY),
+          AsyncStorage.getItem(SESSION_KEY),
+        ]);
+        if (raw) {
+          const parsed = JSON.parse(raw) as Database;
+          if (parsed?.version === 1) setDb(parsed);
+        }
+        if (session) setUserId(session);
+      } catch {
+        // dữ liệu hỏng → dùng seed
+      } finally {
+        loaded.current = true;
+        setReady(true);
+      }
+    })();
+  }, []);
+
+  // Lưu xuống máy (debounce nhẹ)
+  useEffect(() => {
+    if (!loaded.current) return;
+    const h = setTimeout(() => {
+      AsyncStorage.setItem(DB_KEY, JSON.stringify(db)).catch(() => {});
+    }, 250);
+    return () => clearTimeout(h);
+  }, [db]);
+
+  const user = useMemo(() => db.users.find((u) => u.id === userId) ?? null, [db.users, userId]);
+
+  const update = useCallback((fn: (d: Database) => Database) => setDb((d) => fn(d)), []);
+
+  const login = useCallback(
+    (username: string, password: string) => {
+      const u = db.users.find(
+        (x) => x.username.toLowerCase() === username.trim().toLowerCase() && x.password === password,
+      );
+      if (!u) return false;
+      setUserId(u.id);
+      AsyncStorage.setItem(SESSION_KEY, u.id).catch(() => {});
+      return true;
+    },
+    [db.users],
+  );
+
+  const logout = useCallback(() => {
+    setUserId(null);
+    AsyncStorage.removeItem(SESSION_KEY).catch(() => {});
+  }, []);
+
+  const resetDemo = useCallback(() => setDb(createSeed()), []);
+
+  const value = useMemo<DataCtx>(() => {
+    const me = user?.id ?? '';
+    const now = () => Date.now();
+    return {
+      ready,
+      db,
+      user,
+      isAdmin: user?.role === 'admin',
+      login,
+      logout,
+      resetDemo,
+      userName: (id) => db.users.find((u) => u.id === id)?.name ?? '—',
+
+      saveDoc: (d) => {
+        const id = d.id ?? uid();
+        update((s) => {
+          const exists = s.docs.find((x) => x.id === id);
+          const item: LibraryDoc = exists
+            ? { ...exists, ...d, id, updatedAt: now() }
+            : { ...d, id, createdAt: now(), updatedAt: now() };
+          return { ...s, docs: exists ? s.docs.map((x) => (x.id === id ? item : x)) : [item, ...s.docs] };
+        });
+        return id;
+      },
+      deleteDoc: (id) =>
+        update((s) => ({
+          ...s,
+          docs: s.docs.filter((x) => x.id !== id),
+          favorites: Object.fromEntries(
+            Object.entries(s.favorites).map(([k, v]) => [k, v.filter((x) => x !== id)]),
+          ),
+        })),
+      toggleFavorite: (docId) =>
+        update((s) => {
+          const cur = s.favorites[me] ?? [];
+          const next = cur.includes(docId) ? cur.filter((x) => x !== docId) : [...cur, docId];
+          return { ...s, favorites: { ...s.favorites, [me]: next } };
+        }),
+      isFavorite: (docId) => (db.favorites[me] ?? []).includes(docId),
+
+      saveNews: (n) => {
+        const id = n.id ?? uid();
+        update((s) => {
+          const exists = s.news.find((x) => x.id === id);
+          const item: NewsItem = exists
+            ? { ...exists, ...n, id, updatedAt: now() }
+            : { ...n, id, createdAt: now(), updatedAt: now() };
+          return { ...s, news: exists ? s.news.map((x) => (x.id === id ? item : x)) : [item, ...s.news] };
+        });
+        return id;
+      },
+      deleteNews: (id) => update((s) => ({ ...s, news: s.news.filter((x) => x.id !== id) })),
+
+      saveDailyReport: (r) =>
+        update((s) => {
+          const exists = r.id
+            ? s.dailyReports.find((x) => x.id === r.id)
+            : s.dailyReports.find((x) => x.userId === me && x.date === r.date);
+          if (exists) {
+            const item: DailyReport = { ...exists, ...r, id: exists.id, updatedAt: now(), readByAdmin: false };
+            return { ...s, dailyReports: s.dailyReports.map((x) => (x.id === exists.id ? item : x)) };
+          }
+          const item: DailyReport = {
+            ...r,
+            id: uid(),
+            userId: me,
+            createdAt: now(),
+            updatedAt: now(),
+            readByAdmin: false,
+          };
+          return { ...s, dailyReports: [item, ...s.dailyReports] };
+        }),
+      submitProposal: (p) =>
+        update((s) => ({
+          ...s,
+          proposals: [{ ...p, id: uid(), userId: me, createdAt: now(), readByAdmin: false }, ...s.proposals],
+        })),
+      markReportRead: (id) =>
+        update((s) => ({
+          ...s,
+          dailyReports: s.dailyReports.map((x) => (x.id === id ? { ...x, readByAdmin: true } : x)),
+        })),
+      markProposalRead: (id) =>
+        update((s) => ({
+          ...s,
+          proposals: s.proposals.map((x) => (x.id === id ? { ...x, readByAdmin: true } : x)),
+        })),
+
+      saveQuestion: (q) => {
+        const id = q.id ?? uid();
+        update((s) => {
+          const exists = s.questions.some((x) => x.id === id);
+          const item: Question = { ...q, id };
+          return {
+            ...s,
+            questions: exists ? s.questions.map((x) => (x.id === id ? item : x)) : [item, ...s.questions],
+          };
+        });
+        return id;
+      },
+      deleteQuestion: (id) =>
+        update((s) => ({
+          ...s,
+          questions: s.questions.filter((x) => x.id !== id),
+          tests: s.tests.map((t) => ({ ...t, questionIds: t.questionIds.filter((q) => q !== id) })),
+        })),
+      saveTest: (t) => {
+        const id = t.id ?? uid();
+        update((s) => {
+          const exists = s.tests.find((x) => x.id === id);
+          const item: Test = exists ? { ...exists, ...t, id } : { ...t, id, createdAt: now() };
+          return { ...s, tests: exists ? s.tests.map((x) => (x.id === id ? item : x)) : [item, ...s.tests] };
+        });
+        return id;
+      },
+      deleteTest: (id) =>
+        update((s) => ({
+          ...s,
+          tests: s.tests.filter((x) => x.id !== id),
+          attempts: s.attempts.filter((a) => a.testId !== id),
+        })),
+      submitAttempt: (a) => {
+        const correct = a.questionIds.reduce((acc, qid, i) => {
+          const q = db.questions.find((x) => x.id === qid);
+          return acc + (q && a.answers[i] === q.correctIndex ? 1 : 0);
+        }, 0);
+        const attempt: Attempt = { ...a, id: uid(), userId: me, correct, total: a.questionIds.length };
+        update((s) => ({ ...s, attempts: [attempt, ...s.attempts] }));
+        return attempt;
+      },
+    };
+  }, [ready, db, user, login, logout, resetDemo, update]);
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useData() {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useData must be used inside DataProvider');
+  return v;
+}
