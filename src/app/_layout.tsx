@@ -69,6 +69,9 @@ function RootNavigator() {
           <Stack.Screen name="reports/safety" options={{ title: t('safety.title') }} />
           <Stack.Screen name="reports/safety-view" options={{ title: t('safety.view') }} />
           <Stack.Screen name="reports/ticket" options={{ title: t('safety.ticket') }} />
+          <Stack.Screen name="hazard/index" options={{ title: t('hazard.map') }} />
+          <Stack.Screen name="hazard/zone" options={{ title: '' }} />
+          <Stack.Screen name="hazard/[id]" options={{ title: t('hazard.detail') }} />
           <Stack.Screen name="quiz/[id]" options={{ title: '' }} />
           <Stack.Screen name="quiz/take" options={{ title: '', gestureEnabled: false }} />
           <Stack.Screen name="quiz/attempt" options={{ title: t('quiz.review') }} />

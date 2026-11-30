@@ -25,6 +25,12 @@ const light = {
   news: '#0EA5E9',
   reports: '#10B981',
   quiz: '#F59E0B',
+  // Ngưỡng rủi ro Fine–Kinney
+  riskCritical: '#991B1B',
+  riskHigh: '#EA580C',
+  riskSubstantial: '#CA8A04',
+  riskPossible: '#2563EB',
+  riskLow: '#16A34A',
 };
 
 const dark: typeof light = {
@@ -49,6 +55,11 @@ const dark: typeof light = {
   news: '#38BDF8',
   reports: '#34D399',
   quiz: '#FBBF24',
+  riskCritical: '#F87171',
+  riskHigh: '#FB923C',
+  riskSubstantial: '#FACC15',
+  riskPossible: '#60A5FA',
+  riskLow: '#34D399',
 };
 
 export type Colors = typeof light;
