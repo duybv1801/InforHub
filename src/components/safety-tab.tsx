@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { View } from 'react-native';
-import { HazardReportCard } from '@/components/hazard';
+import { HazardReportCard, useHazardTrends } from '@/components/hazard';
 import { TicketTag } from '@/components/safety';
 import { Avatar, Button, Card, EmptyState, Grid, Row, Section, T, Tag, useResponsive } from '@/components/ui';
 import { useI18n } from '@/i18n';
@@ -18,6 +18,7 @@ export function SafetyTab({ staffFilter }: { staffFilter: string }) {
   const { c } = useTheme();
   const { t } = useI18n();
   const { db, user, isAdmin } = useData();
+  const trends = useHazardTrends();
   const { columns } = useResponsive();
   const { shift, date } = currentShift();
   const shiftLabel = t(`safety.shift.${shift}`);
@@ -28,14 +29,14 @@ export function SafetyTab({ staffFilter }: { staffFilter: string }) {
     return {
       // Quản lý: chỉ những mối nguy còn chờ đánh giá · Nhân viên: 5 báo cáo gần nhất của mình
       hazards: isAdmin
-        ? sortQueue(db.hazardReports.filter((x) => x.status === 'queued' && byUser(x.userId)))
+        ? sortQueue(db.hazardReports.filter((x) => x.status === 'queued' && byUser(x.userId)), trends)
         : [...db.hazardReports.filter((x) => byUser(x.userId))].sort((a, b) => b.createdAt - a.createdAt).slice(0, 5),
       checks: db.safetyChecks.filter((x) => byUser(x.userId)).sort((a, b) => b.createdAt - a.createdAt),
       open: db.tickets
         .filter((x) => x.status === 'open' && byUser(x.userId))
         .sort((a, b) => b.createdAt - a.createdAt),
     };
-  }, [db.safetyChecks, db.tickets, db.hazardReports, isAdmin, staffFilter, me]);
+  }, [db.safetyChecks, db.tickets, db.hazardReports, isAdmin, staffFilter, me, trends]);
 
   const mine = !isAdmin
     ? db.safetyChecks.find((x) => x.userId === user?.id && x.date === date && x.shift === shift)
@@ -99,7 +100,7 @@ export function SafetyTab({ staffFilter }: { staffFilter: string }) {
               </T>
             ) : null}
             {hazards.map((r) => (
-              <HazardReportCard key={r.id} r={r} showUser={isAdmin} />
+              <HazardReportCard key={r.id} r={r} showUser={isAdmin} trends={trends} />
             ))}
           </View>
         ) : (

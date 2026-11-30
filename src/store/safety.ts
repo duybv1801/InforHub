@@ -18,6 +18,8 @@ export interface SafetyItem {
   group: SafetyGroupId;
   label: LText;
   hint?: LText;
+  /** Mối nguy trên bản đồ liên quan — mỗi lần "Không đạt" được tính là một tín hiệu lặp lại của các mối nguy này. */
+  hazards?: string[];
 }
 
 export const SAFETY_GROUPS: SafetyGroup[] = [
@@ -31,36 +33,42 @@ export const SAFETY_ITEMS: SafetyItem[] = [
   {
     id: 'ground-lightning',
     group: 'grounding',
+    hazards: ['tank-lightning'],
     label: { vi: 'Hệ thống tiếp địa chống sét', ru: 'Система заземления молниезащиты' },
     hint: { vi: 'Dây tiếp địa, cọc tiếp địa không đứt, gỉ, lỏng mối nối — đặc biệt lưu ý mùa mưa giông', ru: 'Проводники и заземлители без обрывов, коррозии и ослабленных соединений — особенно в сезон гроз' },
   },
   {
     id: 'ground-static',
     group: 'grounding',
+    hazards: ['pump-ground', 'fill-truck-ground'],
     label: { vi: 'Tiếp địa chống tĩnh điện (kẹp tiếp địa xe bồn, cột bơm)', ru: 'Заземление от статики (зажим автоцистерны, ТРК)' },
     hint: { vi: 'Kẹp tiếp địa còn nguyên vẹn, dây không đứt', ru: 'Зажим исправен, провод без обрывов' },
   },
   {
     id: 'leak-hose',
     group: 'leak',
+    hazards: ['pump-leak', 'pump-hose'],
     label: { vi: 'Khớp nối vòi bơm, cò bơm, cột bơm', ru: 'Соединения шлангов, пистолеты, ТРК' },
     hint: { vi: 'Không rỉ, nhỏ giọt, không có vết dầu loang', ru: 'Нет подтёков, капель и масляных пятен' },
   },
   {
     id: 'leak-trap',
     group: 'leak',
+    hazards: ['fill-spill'],
     label: { vi: 'Hố ga ngăn dầu / bể tách dầu', ru: 'Колодец-маслоуловитель / нефтеотделитель' },
     hint: { vi: 'Không tràn, không có váng dầu bất thường', ru: 'Нет переполнения и необычной плёнки нефтепродуктов' },
   },
   {
     id: 'fire-portable',
     group: 'fire',
+    hazards: ['office-extinguisher'],
     label: { vi: 'Áp suất bình chữa cháy xách tay', ru: 'Давление в переносных огнетушителях' },
     hint: { vi: 'Kim đồng hồ nằm trong vùng xanh, chốt và niêm chì còn nguyên', ru: 'Стрелка манометра в зелёной зоне, чека и пломба на месте' },
   },
   {
     id: 'fire-trolley',
     group: 'fire',
+    hazards: ['office-extinguisher'],
     label: { vi: 'Bình chữa cháy xe đẩy MFZ35', ru: 'Передвижной огнетушитель MFZ35' },
     hint: { vi: 'Áp suất đạt, bánh xe và vòi phun tốt', ru: 'Давление в норме, колёса и шланг исправны' },
   },
@@ -79,12 +87,14 @@ export const SAFETY_ITEMS: SafetyItem[] = [
   {
     id: 'sign-fire',
     group: 'signs',
+    hazards: ['pump-ignition'],
     label: { vi: 'Biển cấm lửa', ru: 'Знак «Запрещается открытый огонь»' },
     hint: { vi: 'Đủ số lượng, rõ chữ, không bị che khuất', ru: 'В наличии, читаемы, не загорожены' },
   },
   {
     id: 'sign-phone',
     group: 'signs',
+    hazards: ['pump-ignition'],
     label: { vi: 'Biển cấm sử dụng điện thoại di động', ru: 'Знак «Запрещается пользоваться мобильным телефоном»' },
     hint: { vi: 'Đủ số lượng, rõ chữ, không bị che khuất', ru: 'В наличии, читаемы, не загорожены' },
   },

@@ -1,8 +1,18 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { View } from 'react-native';
-import { HazardStatusTag, riskColor, RiskResult, RiskTag, ScaleSelect, zoneColor } from '@/components/hazard';
+import { Switch, View } from 'react-native';
+import {
+  HazardStatusTag,
+  NearMissTag,
+  riskColor,
+  RiskResult,
+  RiskTag,
+  ScaleSelect,
+  TrendNotice,
+  useHazardTrends,
+  zoneColor,
+} from '@/components/hazard';
 import { EvidencePhoto } from '@/components/safety';
 import { Avatar, Button, Card, EmptyState, Field, notify, Row, Screen, T } from '@/components/ui';
 import { useI18n } from '@/i18n';
@@ -15,13 +25,15 @@ export default function HazardReportView() {
   const { id, sent } = useLocalSearchParams<{ id: string; sent?: string }>();
   const { c } = useTheme();
   const { t, lang } = useI18n();
-  const { db, isAdmin, user, userName, setHazardNote, assessHazard } = useData();
+  const { db, isAdmin, user, userName, setHazardNote, setHazardNearMiss, assessHazard } = useData();
+  const trends = useHazardTrends();
   const rep = db.hazardReports.find((x) => x.id === id);
   const hazard = rep ? hazardOf(rep.hazardId) : undefined;
+  const trend = hazard ? trends[hazard.id] : undefined;
 
   const [note, setNote] = useState(rep?.note ?? '');
-  // Điền sẵn theo danh mục; người đánh giá chỉnh lại theo thực tế
-  const [likelihood, setLikelihood] = useState(hazard?.likelihood ?? 3);
+  // Điền sẵn theo danh mục (L đã nâng nếu mối nguy lặp lại nhiều trong tuần); người đánh giá chỉnh lại theo thực tế
+  const [likelihood, setLikelihood] = useState(trend?.suggestedL ?? hazard?.likelihood ?? 3);
   const [exposure, setExposure] = useState(hazard?.exposure ?? 6);
   const [consequence, setConsequence] = useState(hazard?.consequence ?? 15);
   const [action, setAction] = useState('');
@@ -43,7 +55,13 @@ export default function HazardReportView() {
   const save = () => {
     setTried(true);
     if (!action.trim()) return notify(t('common.required'));
-    assessHazard(rep.id, { likelihood, exposure, consequence, action: action.trim() });
+    assessHazard(rep.id, {
+      likelihood,
+      baseLikelihood: hazard?.likelihood ?? likelihood,
+      exposure,
+      consequence,
+      action: action.trim(),
+    });
     notify(t('hazard.assessedOk'));
     router.back();
   };
@@ -65,7 +83,8 @@ export default function HazardReportView() {
 
         <Row gap={8} style={{ marginBottom: 10, flexWrap: 'wrap' }}>
           <HazardStatusTag status={rep.status} />
-          <RiskTag report={rep} />
+          {rep.nearMiss ? <NearMissTag /> : null}
+          <RiskTag report={rep} trends={trends} />
         </Row>
         <Row gap={6}>
           <Ionicons name={zone?.icon ?? 'map'} size={14} color={zoneColor(c, rep.zoneId)} />
@@ -84,6 +103,20 @@ export default function HazardReportView() {
           <EvidencePhoto uri={rep.photoUri} height={260} />
           {mine && rep.status === 'queued' ? (
             <View style={{ marginTop: 12 }}>
+              <Row gap={12} style={{ marginBottom: 12 }}>
+                <View style={{ flex: 1 }}>
+                  <T style={{ fontWeight: '700' }}>{t('hazard.nearMissAsk')}</T>
+                  <T v="caption" muted>
+                    {t('hazard.nearMissHint')}
+                  </T>
+                </View>
+                <Switch
+                  value={!!rep.nearMiss}
+                  onValueChange={(v) => setHazardNearMiss(rep.id, v)}
+                  trackColor={{ true: c.riskHigh, false: c.border }}
+                  accessibilityLabel={t('hazard.nearMissAsk')}
+                />
+              </Row>
               <Field
                 label={t('hazard.addNote')}
                 value={note}
@@ -146,6 +179,14 @@ export default function HazardReportView() {
                 {tr(scaleLabel(scale, v), lang)}
               </T>
             ))}
+            {rep.baseLikelihood != null && rep.likelihood != null && rep.likelihood > rep.baseLikelihood ? (
+              <Row gap={6} style={{ marginTop: 4 }}>
+                <Ionicons name="trending-up" size={14} color={c.warning} />
+                <T v="caption" color={c.warning} style={{ flex: 1 }}>
+                  {t('hazard.trend.applied', { from: rep.baseLikelihood, to: rep.likelihood })}
+                </T>
+              </Row>
+            ) : null}
             <View style={{ marginTop: 8 }}>
               <RiskResult l={rep.likelihood ?? 0} e={rep.exposure ?? 0} c={rep.consequence ?? 0} score={reportRisk(rep).score} />
             </View>
@@ -166,6 +207,7 @@ export default function HazardReportView() {
             <T v="caption" muted style={{ marginBottom: 14 }}>
               {t('hazard.assessHint')}
             </T>
+            {trend?.escalated && hazard ? <TrendNotice hazard={hazard} trend={trend} /> : null}
             <ScaleSelect label={t('hazard.likelihood')} scale={LIKELIHOOD} value={likelihood} onChange={setLikelihood} />
             <ScaleSelect label={t('hazard.exposure')} scale={EXPOSURE} value={exposure} onChange={setExposure} />
             <ScaleSelect label={t('hazard.consequence')} scale={CONSEQUENCE} value={consequence} onChange={setConsequence} />

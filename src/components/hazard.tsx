@@ -1,6 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { EvidencePhoto } from '@/components/safety';
 import { Avatar, Badge, Card, notify, Row, T, Tag } from '@/components/ui';
@@ -8,9 +8,18 @@ import { useI18n } from '@/i18n';
 import { takeEvidencePhoto } from '@/services/photo';
 import { useData } from '@/store';
 import {
+  dynamicHazardScore,
+  escalatedHazards,
   hazardOf,
+  hazardTrends,
   reportRisk,
   riskLevel,
+  riskScore,
+  TREND_DAYS,
+  TREND_THRESHOLD,
+  type Hazard,
+  type HazardTrend,
+  type HazardTrends,
   zoneOf,
   ZONES,
   type RiskLevel,
@@ -34,14 +43,128 @@ export const riskColor = (c: Colors, level: RiskLevel) =>
     low: c.riskLow,
   })[level];
 
-/* ---------------- Tags ---------------- */
+/* ---------------- Xu hướng lặp lại (Dynamic Risk Scoring) ---------------- */
 
-export function RiskTag({ report }: { report: HazardReport }) {
+/** Tín hiệu lặp lại của toàn cửa hàng trong tuần — dùng chung cho mọi màn hình. */
+export function useHazardTrends(): HazardTrends {
+  const { db } = useData();
+  return useMemo(() => hazardTrends(db.safetyChecks, db.hazardReports), [db.safetyChecks, db.hazardReports]);
+}
+
+/** "3 checklist không đạt · 2 báo cáo (1 Near-Miss)" */
+export function trendBreakdown(t: ReturnType<typeof useI18n>['t'], tr: HazardTrend) {
+  const parts: string[] = [];
+  if (tr.checkFails) parts.push(t('hazard.trend.checkFails', { n: tr.checkFails }));
+  if (tr.reports)
+    parts.push(
+      t('hazard.trend.reports', { n: tr.reports }) + (tr.nearMisses ? ` (${t('hazard.trend.nearMisses', { n: tr.nearMisses })})` : ''),
+    );
+  return parts.join(' · ');
+}
+
+/** Hộp cảnh báo: mối nguy lặp lại ≥ ngưỡng trong tuần → đề xuất nâng L, R tăng tương ứng. */
+export function TrendNotice({ hazard, trend, compact }: { hazard: Hazard; trend: HazardTrend; compact?: boolean }) {
   const { c } = useTheme();
   const { t } = useI18n();
-  const r = reportRisk(report);
+  const before = riskScore(trend.baseL, hazard.exposure, hazard.consequence);
+  const after = riskScore(trend.suggestedL, hazard.exposure, hazard.consequence);
+  const color = riskColor(c, riskLevel(after));
+  return (
+    <View style={[s.trend, { backgroundColor: c.warning + '1A', borderColor: c.warning }]}>
+      <Row gap={8} style={{ alignItems: 'flex-start' }}>
+        <Ionicons name="trending-up" size={18} color={c.warning} style={{ marginTop: 1 }} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <T v="small" style={{ fontWeight: '800' }} color={c.warning}>
+            {t('hazard.trend.title', { n: trend.total, d: TREND_DAYS })}
+          </T>
+          {compact ? null : (
+            <T v="caption" muted>
+              {trendBreakdown(t, trend)}
+            </T>
+          )}
+          <T v="small">
+            {t('hazard.trend.suggest', { from: trend.baseL, to: trend.suggestedL })}{' '}
+            <T v="small" style={{ fontWeight: '800' }} color={color}>
+              R {before} → {after}
+            </T>
+          </T>
+        </View>
+      </Row>
+    </View>
+  );
+}
+
+/** Danh sách mối nguy đang có xu hướng tăng — cảnh báo cho Quản lý trên bản đồ. */
+export function EscalationAlerts({ trends }: { trends: HazardTrends }) {
+  const { c } = useTheme();
+  const { t, lang } = useI18n();
+  const list = escalatedHazards(trends);
+  if (!list.length) return null;
+  return (
+    <Card style={{ marginTop: 16, borderWidth: 1, borderColor: c.warning }}>
+      <Row gap={8} style={{ marginBottom: 4 }}>
+        <Ionicons name="trending-up" size={20} color={c.warning} />
+        <T v="h3" style={{ flex: 1 }}>
+          {t('hazard.trend.alerts')}
+        </T>
+        <Badge count={list.length} color={c.warning} />
+      </Row>
+      <T v="caption" muted style={{ marginBottom: 10 }}>
+        {t('hazard.trend.alertsHint', { n: TREND_THRESHOLD, d: TREND_DAYS })}
+      </T>
+      <View style={{ gap: 10 }}>
+        {list.map((h) => {
+          const tr_ = trends[h.id];
+          const score = dynamicHazardScore(h, trends);
+          const level = riskLevel(score);
+          return (
+            <Pressable
+              key={h.id}
+              accessibilityRole="button"
+              onPress={() => router.push({ pathname: '/hazard/zone', params: { id: h.zone } })}
+              style={({ pressed }) => [s.alertRow, { borderLeftColor: riskColor(c, level), backgroundColor: pressed ? c.inputBg : 'transparent' }]}
+            >
+              <View style={{ flex: 1, gap: 2 }}>
+                <T style={{ fontWeight: '700' }} numberOfLines={2}>
+                  {tr(h.label, lang)}
+                </T>
+                <T v="caption" muted numberOfLines={2}>
+                  {trendBreakdown(t, tr_)}
+                </T>
+                <Row gap={6} style={{ flexWrap: 'wrap', marginTop: 2 }}>
+                  <Tag label={`L ${tr_.baseL} → ${tr_.suggestedL}`} color={c.warning} icon="trending-up" />
+                  <Tag label={`${t(`hazard.level.${level}`)} · R = ${score}`} color={riskColor(c, level)} />
+                </Row>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color={c.textMuted} />
+            </Pressable>
+          );
+        })}
+      </View>
+    </Card>
+  );
+}
+
+/* ---------------- Tags ---------------- */
+
+export function RiskTag({ report, trends }: { report: HazardReport; trends?: HazardTrends }) {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const r = reportRisk(report, trends);
   const label = `${r.estimated ? t('hazard.estimated') + ' · ' : ''}${t(`hazard.level.${r.level}`)} · R = ${r.score}`;
-  return <Tag label={label} color={riskColor(c, r.level)} icon={r.estimated ? 'hourglass-outline' : 'speedometer'} />;
+  return (
+    <Tag
+      label={label}
+      color={riskColor(c, r.level)}
+      icon={r.escalated ? 'trending-up' : r.estimated ? 'hourglass-outline' : 'speedometer'}
+    />
+  );
+}
+
+export function NearMissTag() {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  return <Tag label={t('hazard.nearMiss')} color={c.riskHigh} icon="flash" />;
 }
 
 export function HazardStatusTag({ status }: { status: HazardReport['status'] }) {
@@ -55,7 +178,7 @@ export function HazardStatusTag({ status }: { status: HazardReport['status'] }) 
 }
 
 /** Thẻ một báo cáo trong hàng đợi / danh sách. */
-export function HazardReportCard({ r, showUser }: { r: HazardReport; showUser: boolean }) {
+export function HazardReportCard({ r, showUser, trends }: { r: HazardReport; showUser: boolean; trends?: HazardTrends }) {
   const { c } = useTheme();
   const { lang } = useI18n();
   const { userName } = useData();
@@ -63,7 +186,7 @@ export function HazardReportCard({ r, showUser }: { r: HazardReport; showUser: b
   return (
     <Card
       onPress={() => router.push({ pathname: '/hazard/[id]', params: { id: r.id } })}
-      style={{ borderLeftWidth: 4, borderLeftColor: riskColor(c, reportRisk(r).level) }}
+      style={{ borderLeftWidth: 4, borderLeftColor: riskColor(c, reportRisk(r, trends).level) }}
     >
       <Row gap={12} style={{ alignItems: 'flex-start' }}>
         <View style={{ width: 64 }}>
@@ -84,7 +207,8 @@ export function HazardReportCard({ r, showUser }: { r: HazardReport; showUser: b
           </T>
           <Row gap={6} style={{ flexWrap: 'wrap' }}>
             <HazardStatusTag status={r.status} />
-            <RiskTag report={r} />
+            {r.nearMiss ? <NearMissTag /> : null}
+            <RiskTag report={r} trends={trends} />
           </Row>
           <Row gap={6}>
             {showUser ? <Avatar name={userName(r.userId)} size={18} /> : null}
@@ -455,4 +579,6 @@ const s = StyleSheet.create({
   sheet: { borderRadius: radius.lg, maxHeight: '80%', width: '100%', maxWidth: 520, alignSelf: 'center', paddingBottom: 8, overflow: 'hidden' },
   option: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingVertical: 12, minHeight: 48 },
   result: { borderWidth: 1.5, borderRadius: radius.md, padding: 12, marginBottom: 14 },
+  trend: { borderWidth: 1, borderRadius: radius.md, padding: 10, marginBottom: 14 },
+  alertRow: { flexDirection: 'row', alignItems: 'center', gap: 8, borderLeftWidth: 4, borderRadius: radius.sm, paddingLeft: 10, paddingVertical: 6 },
 });

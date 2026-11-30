@@ -176,11 +176,14 @@ export interface HazardReport {
   userId: string;
   photoUri: string;
   note?: string;
+  /** Sự cố suýt xảy ra (Near-Miss) — người báo cáo tự đánh dấu sau khi gửi. */
+  nearMiss?: boolean;
   createdAt: number;
   status: HazardStatus;
   // Kết quả đánh giá rủi ro (Quản lý cửa hàng)
   // Fine–Kinney: R = L × E × C
   likelihood?: number; // L — xác suất xảy ra
+  baseLikelihood?: number; // L theo danh mục tại lúc đánh giá — để biết L đã được nâng do xu hướng lặp lại
   exposure?: number; // E — tần suất phơi nhiễm
   consequence?: number; // C — mức độ hậu quả
   action?: string;

@@ -59,7 +59,11 @@ interface DataCtx {
   // Bản đồ mối nguy
   reportHazard: (r: { zoneId: string; hazardId: string; photoUri: string; note?: string }) => HazardReport;
   setHazardNote: (id: string, note: string) => void;
-  assessHazard: (id: string, a: { likelihood: number; exposure: number; consequence: number; action: string }) => void;
+  setHazardNearMiss: (id: string, nearMiss: boolean) => void;
+  assessHazard: (
+    id: string,
+    a: { likelihood: number; baseLikelihood: number; exposure: number; consequence: number; action: string },
+  ) => void;
   // Kiểm tra
   saveQuestion: (q: Omit<Question, 'id'> & { id?: string }) => string;
   deleteQuestion: (id: string) => void;
@@ -271,6 +275,11 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         update((s) => ({
           ...s,
           hazardReports: s.hazardReports.map((x) => (x.id === id ? { ...x, note: note || undefined } : x)),
+        })),
+      setHazardNearMiss: (id, nearMiss) =>
+        update((s) => ({
+          ...s,
+          hazardReports: s.hazardReports.map((x) => (x.id === id ? { ...x, nearMiss: nearMiss || undefined } : x)),
         })),
       assessHazard: (id, a) =>
         update((s) => ({

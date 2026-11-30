@@ -1,4 +1,5 @@
-import type { HazardReport, LText } from './types';
+import { SAFETY_ITEMS } from './safety';
+import type { HazardReport, LText, SafetyCheck } from './types';
 
 /**
  * Bản đồ mối nguy cửa hàng xăng dầu: chia 4 vùng, mỗi vùng có danh mục mối nguy cố định.
@@ -290,22 +291,105 @@ export const riskScore = (l: number, e: number, c: number) => Math.round(l * e *
 
 export const hazardScore = (h: Hazard) => riskScore(h.likelihood, h.exposure, h.consequence);
 
-/** Chỉ số rủi ro của một báo cáo: dùng kết quả đánh giá nếu có, nếu chưa thì ước tính từ danh mục. */
-export function reportRisk(r: HazardReport): { score: number; level: RiskLevel; estimated: boolean } {
-  if (r.status === 'assessed' && r.likelihood != null && r.exposure != null && r.consequence != null) {
-    const score = riskScore(r.likelihood, r.exposure, r.consequence);
-    return { score, level: riskLevel(score), estimated: false };
-  }
-  const h = hazardOf(r.hazardId);
-  const score = h ? hazardScore(h) : 0;
-  return { score, level: riskLevel(score), estimated: true };
+/* ---------------- Liên kết dữ liệu động: xu hướng lặp lại → nâng L ---------------- */
+
+/** Cửa sổ thống kê (ngày, tính lùi từ hiện tại). */
+export const TREND_DAYS = 7;
+/** Số tín hiệu tối thiểu trong cửa sổ để đề xuất nâng L một bậc (vd 3 → 6). */
+export const TREND_THRESHOLD = 5;
+
+const DAY = 24 * 60 * 60 * 1000;
+const L_STEPS = LIKELIHOOD.map((o) => o.value).sort((a, b) => a - b);
+
+/** Bậc kế tiếp trên thang L: 1 → 3, 3 → 6, 6 → 10; 10 giữ nguyên. */
+export const stepUpLikelihood = (l: number) => L_STEPS.find((v) => v > l) ?? l;
+
+export interface HazardTrend {
+  /** Hạng mục checklist "Không đạt" liên quan trong cửa sổ. */
+  checkFails: number;
+  /** Báo cáo nhanh bằng ảnh (gồm cả Near-Miss). */
+  reports: number;
+  /** Trong số báo cáo nhanh, số được đánh dấu Near-Miss. */
+  nearMisses: number;
+  total: number;
+  baseL: number;
+  suggestedL: number;
+  escalated: boolean;
 }
 
-/** Hàng đợi: báo cáo chờ đánh giá xếp trước, rủi ro ước tính cao trước, cũ trước. */
-export function sortQueue(list: HazardReport[]) {
+export type HazardTrends = Record<string, HazardTrend>;
+
+/** hazardId ← các hạng mục checklist liên quan. */
+const ITEM_HAZARDS = new Map(SAFETY_ITEMS.map((i) => [i.id, i.hazards ?? []]));
+
+/**
+ * Đếm tín hiệu lặp lại của từng mối nguy trong {@link TREND_DAYS} ngày gần nhất:
+ * mỗi hạng mục checklist "Không đạt" liên quan + mỗi báo cáo nhanh (Near-Miss hoặc thường).
+ * Đạt {@link TREND_THRESHOLD} tín hiệu → đề xuất nâng L lên một bậc so với danh mục.
+ */
+export function hazardTrends(checks: SafetyCheck[], reports: HazardReport[], now = Date.now()): HazardTrends {
+  const since = now - TREND_DAYS * DAY;
+  const acc: Record<string, { checkFails: number; reports: number; nearMisses: number }> = {};
+  const bump = (id: string) => (acc[id] ??= { checkFails: 0, reports: 0, nearMisses: 0 });
+
+  for (const c of checks) {
+    if (c.createdAt < since || c.createdAt > now) continue;
+    for (const e of c.entries) {
+      if (e.status !== 'fail') continue;
+      for (const hid of ITEM_HAZARDS.get(e.itemId) ?? []) bump(hid).checkFails++;
+    }
+  }
+  for (const r of reports) {
+    if (r.createdAt < since || r.createdAt > now) continue;
+    const a = bump(r.hazardId);
+    a.reports++;
+    if (r.nearMiss) a.nearMisses++;
+  }
+
+  const out: HazardTrends = {};
+  for (const [id, a] of Object.entries(acc)) {
+    const h = hazardOf(id);
+    if (!h) continue;
+    const total = a.checkFails + a.reports;
+    const escalated = total >= TREND_THRESHOLD && stepUpLikelihood(h.likelihood) > h.likelihood;
+    out[id] = { ...a, total, baseL: h.likelihood, suggestedL: escalated ? stepUpLikelihood(h.likelihood) : h.likelihood, escalated };
+  }
+  return out;
+}
+
+/** L đang áp dụng cho mối nguy: L danh mục, hoặc L đã nâng nếu xu hướng vượt ngưỡng. */
+export const dynamicLikelihood = (h: Hazard, trends?: HazardTrends) => trends?.[h.id]?.suggestedL ?? h.likelihood;
+
+export const dynamicHazardScore = (h: Hazard, trends?: HazardTrends) =>
+  riskScore(dynamicLikelihood(h, trends), h.exposure, h.consequence);
+
+/** Các mối nguy đang bị nâng L, rủi ro cao nhất trước. */
+export const escalatedHazards = (trends: HazardTrends) =>
+  HAZARDS.filter((h) => trends[h.id]?.escalated).sort((a, b) => dynamicHazardScore(b, trends) - dynamicHazardScore(a, trends));
+
+/**
+ * Chỉ số rủi ro của một báo cáo: dùng kết quả đánh giá nếu có, nếu chưa thì ước tính từ danh mục
+ * (L được nâng tự động khi mối nguy lặp lại nhiều lần trong tuần).
+ */
+export function reportRisk(
+  r: HazardReport,
+  trends?: HazardTrends,
+): { score: number; level: RiskLevel; estimated: boolean; escalated: boolean } {
+  if (r.status === 'assessed' && r.likelihood != null && r.exposure != null && r.consequence != null) {
+    const score = riskScore(r.likelihood, r.exposure, r.consequence);
+    const escalated = r.baseLikelihood != null && r.likelihood > r.baseLikelihood;
+    return { score, level: riskLevel(score), estimated: false, escalated };
+  }
+  const h = hazardOf(r.hazardId);
+  const score = h ? dynamicHazardScore(h, trends) : 0;
+  return { score, level: riskLevel(score), estimated: true, escalated: !!trends?.[r.hazardId]?.escalated };
+}
+
+/** Hàng đợi: báo cáo chờ đánh giá xếp trước, rủi ro ước tính (đã tính xu hướng) cao trước, cũ trước. */
+export function sortQueue(list: HazardReport[], trends?: HazardTrends) {
   return [...list].sort((a, b) => {
     if (a.status !== b.status) return a.status === 'queued' ? -1 : 1;
-    if (a.status === 'queued') return reportRisk(b).score - reportRisk(a).score || a.createdAt - b.createdAt;
+    if (a.status === 'queued') return reportRisk(b, trends).score - reportRisk(a, trends).score || a.createdAt - b.createdAt;
     return (b.assessedAt ?? 0) - (a.assessedAt ?? 0);
   });
 }

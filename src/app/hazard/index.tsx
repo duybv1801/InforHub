@@ -1,7 +1,7 @@
 import { router, Stack } from 'expo-router';
 import { useMemo } from 'react';
 import { View } from 'react-native';
-import { HazardReportCard, StationMap } from '@/components/hazard';
+import { EscalationAlerts, HazardReportCard, StationMap, useHazardTrends } from '@/components/hazard';
 import { EmptyState, Screen, Section, T } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { useData } from '@/store';
@@ -11,6 +11,7 @@ import { HAZARDS, sortQueue, ZONES } from '@/store/hazard';
 export default function HazardMap() {
   const { t } = useI18n();
   const { db, user, isAdmin } = useData();
+  const trends = useHazardTrends();
 
   const visible = useMemo(
     () => db.hazardReports.filter((r) => isAdmin || r.userId === user?.id),
@@ -31,7 +32,7 @@ export default function HazardMap() {
     [visible],
   );
 
-  const recent = useMemo(() => sortQueue(visible).slice(0, 10), [visible]);
+  const recent = useMemo(() => sortQueue(visible, trends).slice(0, 10), [visible, trends]);
 
   return (
     <>
@@ -41,12 +42,13 @@ export default function HazardMap() {
           {t('hazard.mapSub')}
         </T>
         <StationMap stats={stats} onSelect={(id) => router.push({ pathname: '/hazard/zone', params: { id } })} />
+        {isAdmin ? <EscalationAlerts trends={trends} /> : null}
 
         <Section title={isAdmin ? t('hazard.queue') : t('hazard.myReports')}>
           {recent.length ? (
             <View style={{ gap: 10 }}>
               {recent.map((r) => (
-                <HazardReportCard key={r.id} r={r} showUser={isAdmin} />
+                <HazardReportCard key={r.id} r={r} showUser={isAdmin} trends={trends} />
               ))}
             </View>
           ) : (

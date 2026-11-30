@@ -1,10 +1,10 @@
 import { Ionicons } from '@expo/vector-icons';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { View } from 'react-native';
-import { riskColor, useQuickHazardReport, zoneColor } from '@/components/hazard';
+import { riskColor, TrendNotice, useHazardTrends, useQuickHazardReport, zoneColor } from '@/components/hazard';
 import { Button, Card, EmptyState, Row, Screen, T, Tag } from '@/components/ui';
 import { useI18n } from '@/i18n';
-import { hazardScore, hazardsIn, riskLevel, zoneOf } from '@/store/hazard';
+import { dynamicHazardScore, hazardsIn, riskLevel, zoneOf } from '@/store/hazard';
 import { useTheme } from '@/theme';
 import { tr } from '@/utils';
 
@@ -14,6 +14,7 @@ export default function HazardZone() {
   const { c } = useTheme();
   const { t, lang } = useI18n();
   const { capture, busy } = useQuickHazardReport();
+  const trends = useHazardTrends();
   const zone = zoneOf(id);
 
   if (!zone) return <EmptyState icon="map-outline" text={t('hazard.notFound')} />;
@@ -53,13 +54,15 @@ export default function HazardZone() {
         </T>
         <View style={{ gap: 12 }}>
           {hazards.map((h) => {
-            const level = riskLevel(hazardScore(h));
+            const level = riskLevel(dynamicHazardScore(h, trends));
+            const trend = trends[h.id];
             return (
               <Card key={h.id} style={{ borderLeftWidth: 4, borderLeftColor: riskColor(c, level) }}>
                 <Row gap={8} style={{ alignItems: 'flex-start', marginBottom: 8 }}>
                   <T style={{ fontWeight: '700', flex: 1 }}>{tr(h.label, lang)}</T>
                   <Tag label={t(`hazard.level.${level}`)} color={riskColor(c, level)} />
                 </Row>
+                {trend?.escalated ? <TrendNotice hazard={h} trend={trend} compact /> : null}
                 <Row gap={8} style={{ alignItems: 'flex-start', marginBottom: 4 }}>
                   <Ionicons name="alert-circle" size={15} color={c.danger} style={{ marginTop: 2 }} />
                   <T v="small" style={{ flex: 1 }}>
