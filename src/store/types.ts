@@ -120,6 +120,7 @@ export interface Database {
   attempts: Attempt[];
   safetyChecks: SafetyCheck[];
   tickets: CorrectiveTicket[];
+  hazardReports: HazardReport[];
 }
 
 /* ---------------- Checklist an toàn ca ---------------- */
@@ -161,4 +162,28 @@ export interface CorrectiveTicket {
   resolvedAt?: number;
   resolvedBy?: string;
   resolution?: string;
+}
+
+/* ---------------- Bản đồ mối nguy — báo cáo nhanh bằng ảnh ---------------- */
+
+export type HazardStatus = 'queued' | 'assessed';
+
+/** Báo cáo mối nguy: nhân viên chọn thẻ + chụp ảnh → vào hàng đợi chờ tính toán rủi ro. */
+export interface HazardReport {
+  id: string;
+  zoneId: string;
+  hazardId: string;
+  userId: string;
+  photoUri: string;
+  note?: string;
+  createdAt: number;
+  status: HazardStatus;
+  // Kết quả đánh giá rủi ro (Quản lý cửa hàng)
+  // Fine–Kinney: R = L × E × C
+  likelihood?: number; // L — xác suất xảy ra
+  exposure?: number; // E — tần suất phơi nhiễm
+  consequence?: number; // C — mức độ hậu quả
+  action?: string;
+  assessedBy?: string;
+  assessedAt?: number;
 }

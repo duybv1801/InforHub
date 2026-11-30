@@ -19,7 +19,8 @@ export default function TabsLayout() {
   const unreadReports = isAdmin
     ? db.dailyReports.filter((r) => !r.readByAdmin).length +
       db.proposals.filter((p) => !p.readByAdmin).length +
-      db.tickets.filter((x) => x.status === 'open').length
+      db.tickets.filter((x) => x.status === 'open').length +
+      db.hazardReports.filter((x) => x.status === 'queued').length
     : 0;
   const shiftNow = currentShift();
   const missingToday =

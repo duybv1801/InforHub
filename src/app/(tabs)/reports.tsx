@@ -56,7 +56,9 @@ export default function Reports() {
 
   const unreadDaily = isAdmin ? db.dailyReports.filter((r) => !r.readByAdmin).length : 0;
   const unreadProp = isAdmin ? db.proposals.filter((p) => !p.readByAdmin).length : 0;
-  const openTickets = isAdmin ? db.tickets.filter((x) => x.status === 'open').length : 0;
+  const openTickets = isAdmin
+    ? db.tickets.filter((x) => x.status === 'open').length + db.hazardReports.filter((x) => x.status === 'queued').length
+    : 0;
 
   const myToday = db.dailyReports.find((r) => r.userId === user?.id && r.date === today);
   const myPropThisMonth = db.proposals.filter((p) => p.userId === user?.id && p.month === month).length;

@@ -7,6 +7,7 @@ import type {
   CorrectiveTicket,
   DailyReport,
   Database,
+  HazardReport,
   LibraryDoc,
   NewsItem,
   Proposal,
@@ -55,6 +56,10 @@ interface DataCtx {
   submitSafetyCheck: (c: { date: string; shift: ShiftKey; entries: SafetyCheckEntry[] }) => SafetyCheck;
   markSafetyRead: (id: string) => void;
   resolveTicket: (id: string, resolution: string) => void;
+  // Bản đồ mối nguy
+  reportHazard: (r: { zoneId: string; hazardId: string; photoUri: string; note?: string }) => HazardReport;
+  setHazardNote: (id: string, note: string) => void;
+  assessHazard: (id: string, a: { likelihood: number; exposure: number; consequence: number; action: string }) => void;
   // Kiểm tra
   saveQuestion: (q: Omit<Question, 'id'> & { id?: string }) => string;
   deleteQuestion: (id: string) => void;
@@ -81,7 +86,17 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         if (raw) {
           const parsed = JSON.parse(raw) as Database;
           // Bổ sung các bảng mới cho dữ liệu đã lưu từ phiên bản trước
-          if (parsed?.version === 1) setDb({ ...parsed, safetyChecks: parsed.safetyChecks ?? [], tickets: parsed.tickets ?? [] });
+          if (parsed?.version === 1) setDb({
+              ...parsed,
+              safetyChecks: parsed.safetyChecks ?? [],
+              tickets: parsed.tickets ?? [],
+              // Đánh giá theo ma trận 5×5 cũ không quy đổi được sang Fine–Kinney → đưa lại vào hàng đợi
+              hazardReports: (parsed.hazardReports ?? []).map((r) =>
+                r.status === 'assessed' && (r.exposure == null || r.consequence == null)
+                  ? { ...r, status: 'queued' as const, likelihood: undefined, action: undefined, assessedAt: undefined, assessedBy: undefined }
+                  : r,
+              ),
+            });
         }
         if (session) setUserId(session);
       } catch {
@@ -244,6 +259,24 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           ...s,
           tickets: s.tickets.map((x) =>
             x.id === id ? { ...x, status: 'resolved', resolution, resolvedAt: now(), resolvedBy: me } : x,
+          ),
+        })),
+
+      reportHazard: ({ zoneId, hazardId, photoUri, note }) => {
+        const r: HazardReport = { id: uid(), zoneId, hazardId, userId: me, photoUri, note, createdAt: now(), status: 'queued' };
+        update((s) => ({ ...s, hazardReports: [r, ...s.hazardReports] }));
+        return r;
+      },
+      setHazardNote: (id, note) =>
+        update((s) => ({
+          ...s,
+          hazardReports: s.hazardReports.map((x) => (x.id === id ? { ...x, note: note || undefined } : x)),
+        })),
+      assessHazard: (id, a) =>
+        update((s) => ({
+          ...s,
+          hazardReports: s.hazardReports.map((x) =>
+            x.id === id ? { ...x, ...a, status: 'assessed', assessedBy: me, assessedAt: now() } : x,
           ),
         })),
 

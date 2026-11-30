@@ -395,5 +395,6 @@ export function createSeed(): Database {
       },
     ],
     tickets: [],
+    hazardReports: [],
   };
 }

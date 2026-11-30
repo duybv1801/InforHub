@@ -22,6 +22,7 @@ export default function Home() {
   const reportedToday = new Set(db.dailyReports.filter((r) => r.date === today).map((r) => r.userId));
   const myReportToday = db.dailyReports.some((r) => r.userId === user.id && r.date === today);
   const published = db.tests.filter((x) => x.published);
+  const queuedHazards = db.hazardReports.filter((r) => r.status === 'queued').length;
   const myDone = new Set(db.attempts.filter((a) => a.userId === user.id).map((a) => a.testId));
 
   const stats: { label: string; value: number | string; icon: IconName; color: string; to: string }[] = isAdmin
@@ -171,7 +172,27 @@ export default function Home() {
         </View>
       </Section>
 
-      <Card style={{ marginTop: 20, backgroundColor: c.library + '14', borderColor: c.library + '55' }} onPress={() => router.push('/chat')}>
+      <Card
+        style={{ marginTop: 20, backgroundColor: c.danger + '12', borderColor: c.danger + '55' }}
+        onPress={() => router.push('/hazard')}
+      >
+        <Row gap={12}>
+          <View style={[s.iconBox, { backgroundColor: c.danger }]}>
+            <Ionicons name="map" size={20} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T v="h3">{t('hazard.map')}</T>
+            <T v="small" muted>
+              {isAdmin && queuedHazards
+                ? t('hazard.pending', { n: queuedHazards })
+                : t('hazard.entrySub')}
+            </T>
+          </View>
+          <Ionicons name="camera" size={20} color={c.danger} />
+        </Row>
+      </Card>
+
+      <Card style={{ marginTop: 12, backgroundColor: c.library + '14', borderColor: c.library + '55' }} onPress={() => router.push('/chat')}>
         <Row gap={12}>
           <View style={[s.iconBox, { backgroundColor: c.library }]}>
             <Ionicons name="chatbubbles" size={20} color="#fff" />
