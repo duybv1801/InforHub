@@ -118,4 +118,47 @@ export interface Database {
   questions: Question[];
   tests: Test[];
   attempts: Attempt[];
+  safetyChecks: SafetyCheck[];
+  tickets: CorrectiveTicket[];
+}
+
+/* ---------------- Checklist an toàn ca ---------------- */
+
+export type ShiftKey = 's1' | 's2' | 's3';
+export type CheckStatus = 'pass' | 'fail' | 'na';
+
+export interface SafetyCheckEntry {
+  itemId: string;
+  status: CheckStatus;
+  photoUri?: string; // bắt buộc khi status = 'fail'
+  note?: string;
+}
+
+export interface SafetyCheck {
+  id: string;
+  userId: string;
+  date: string; // YYYY-MM-DD — ngày bắt đầu ca
+  shift: ShiftKey;
+  entries: SafetyCheckEntry[];
+  createdAt: number;
+  readByAdmin: boolean;
+}
+
+export type TicketStatus = 'open' | 'resolved';
+
+/** Phiếu yêu cầu khắc phục — tự động tạo cho mỗi hạng mục "Không đạt". */
+export interface CorrectiveTicket {
+  id: string;
+  checkId: string;
+  itemId: string;
+  userId: string;
+  date: string;
+  shift: ShiftKey;
+  photoUri: string;
+  note: string;
+  status: TicketStatus;
+  createdAt: number;
+  resolvedAt?: number;
+  resolvedBy?: string;
+  resolution?: string;
 }

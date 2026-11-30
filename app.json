@@ -41,11 +41,25 @@
             "backgroundColor": "#0B1120"
           }
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "InfoHub cần dùng camera để chụp ảnh minh chứng khi kiểm tra an toàn ca làm việc.",
+          "photosPermission": false,
+          "microphonePermission": false
+        }
       ]
     ],
     "scheme": "infohub",
     "experiments": {
       "typedRoutes": false
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "bc8b6e9d-b049-417c-bcb0-b69dca74749a"
+      }
     }
   }
 }

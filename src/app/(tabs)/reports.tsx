@@ -20,11 +20,12 @@ import {
 } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { useData } from '@/store';
+import { SafetyTab } from '@/components/safety-tab';
 import type { DailyReport, Proposal } from '@/store/types';
 import { useTheme } from '@/theme';
 import { daysLeftInMonth, fmtDate, fmtDateTime, fmtMonth, toDateKey, toMonthKey } from '@/utils';
 
-type TabKey = 'daily' | 'proposals';
+type TabKey = 'daily' | 'safety' | 'proposals';
 
 export default function Reports() {
   const { c } = useTheme();
@@ -55,6 +56,7 @@ export default function Reports() {
 
   const unreadDaily = isAdmin ? db.dailyReports.filter((r) => !r.readByAdmin).length : 0;
   const unreadProp = isAdmin ? db.proposals.filter((p) => !p.readByAdmin).length : 0;
+  const openTickets = isAdmin ? db.tickets.filter((x) => x.status === 'open').length : 0;
 
   const myToday = db.dailyReports.find((r) => r.userId === user?.id && r.date === today);
   const myPropThisMonth = db.proposals.filter((p) => p.userId === user?.id && p.month === month).length;
@@ -71,6 +73,7 @@ export default function Reports() {
             onChange={setTab}
             options={[
               { key: 'daily', label: t('reports.daily'), badge: unreadDaily },
+              { key: 'safety', label: t('safety.tab'), badge: openTickets },
               { key: 'proposals', label: t('reports.proposals'), badge: unreadProp },
             ]}
           />
@@ -138,7 +141,9 @@ export default function Reports() {
       {isAdmin && tab === 'daily' ? <AdminTodayStats /> : null}
 
       {/* ---------- Danh sách ---------- */}
-      {tab === 'daily' ? (
+      {tab === 'safety' ? (
+        <SafetyTab staffFilter={staffFilter} />
+      ) : tab === 'daily' ? (
         daily.length ? (
           <Grid columns={Math.min(columns, 2)}>
             {daily.map((r) => (

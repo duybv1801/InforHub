@@ -4,12 +4,16 @@ import { uid } from '@/utils';
 import { createSeed } from './seed';
 import type {
   Attempt,
+  CorrectiveTicket,
   DailyReport,
   Database,
   LibraryDoc,
   NewsItem,
   Proposal,
   Question,
+  SafetyCheck,
+  SafetyCheckEntry,
+  ShiftKey,
   Test,
   User,
 } from './types';
@@ -47,6 +51,10 @@ interface DataCtx {
   submitProposal: (p: Pick<Proposal, 'category' | 'title' | 'content' | 'month'>) => void;
   markReportRead: (id: string) => void;
   markProposalRead: (id: string) => void;
+  // An toàn ca
+  submitSafetyCheck: (c: { date: string; shift: ShiftKey; entries: SafetyCheckEntry[] }) => SafetyCheck;
+  markSafetyRead: (id: string) => void;
+  resolveTicket: (id: string, resolution: string) => void;
   // Kiểm tra
   saveQuestion: (q: Omit<Question, 'id'> & { id?: string }) => string;
   deleteQuestion: (id: string) => void;
@@ -72,7 +80,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         ]);
         if (raw) {
           const parsed = JSON.parse(raw) as Database;
-          if (parsed?.version === 1) setDb(parsed);
+          // Bổ sung các bảng mới cho dữ liệu đã lưu từ phiên bản trước
+          if (parsed?.version === 1) setDb({ ...parsed, safetyChecks: parsed.safetyChecks ?? [], tickets: parsed.tickets ?? [] });
         }
         if (session) setUserId(session);
       } catch {
@@ -203,6 +212,39 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         update((s) => ({
           ...s,
           proposals: s.proposals.map((x) => (x.id === id ? { ...x, readByAdmin: true } : x)),
+        })),
+
+      submitSafetyCheck: ({ date, shift, entries }) => {
+        const check: SafetyCheck = { id: uid(), userId: me, date, shift, entries, createdAt: now(), readByAdmin: false };
+        // Mỗi hạng mục "Không đạt" sinh một phiếu yêu cầu khắc phục gửi Quản lý cửa hàng
+        const tickets: CorrectiveTicket[] = entries
+          .filter((e) => e.status === 'fail')
+          .map((e) => ({
+            id: uid(),
+            checkId: check.id,
+            itemId: e.itemId,
+            userId: me,
+            date,
+            shift,
+            photoUri: e.photoUri ?? '',
+            note: e.note ?? '',
+            status: 'open',
+            createdAt: now(),
+          }));
+        update((s) => ({ ...s, safetyChecks: [check, ...s.safetyChecks], tickets: [...tickets, ...s.tickets] }));
+        return check;
+      },
+      markSafetyRead: (id) =>
+        update((s) => ({
+          ...s,
+          safetyChecks: s.safetyChecks.map((x) => (x.id === id ? { ...x, readByAdmin: true } : x)),
+        })),
+      resolveTicket: (id, resolution) =>
+        update((s) => ({
+          ...s,
+          tickets: s.tickets.map((x) =>
+            x.id === id ? { ...x, status: 'resolved', resolution, resolvedAt: now(), resolvedBy: me } : x,
+          ),
         })),
 
       saveQuestion: (q) => {

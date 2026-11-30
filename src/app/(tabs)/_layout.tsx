@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResponsive, type IconName } from '@/components/ui';
 import { useI18n } from '@/i18n';
 import { useData } from '@/store';
+import { currentShift } from '@/store/safety';
 import { useTheme } from '@/theme';
 import { toDateKey } from '@/utils';
 
@@ -16,9 +17,15 @@ export default function TabsLayout() {
   const { db, user, isAdmin } = useData();
 
   const unreadReports = isAdmin
-    ? db.dailyReports.filter((r) => !r.readByAdmin).length + db.proposals.filter((p) => !p.readByAdmin).length
+    ? db.dailyReports.filter((r) => !r.readByAdmin).length +
+      db.proposals.filter((p) => !p.readByAdmin).length +
+      db.tickets.filter((x) => x.status === 'open').length
     : 0;
-  const missingToday = !isAdmin && !db.dailyReports.some((r) => r.userId === user?.id && r.date === toDateKey());
+  const shiftNow = currentShift();
+  const missingToday =
+    !isAdmin &&
+    (!db.dailyReports.some((r) => r.userId === user?.id && r.date === toDateKey()) ||
+      !db.safetyChecks.some((x) => x.userId === user?.id && x.date === shiftNow.date && x.shift === shiftNow.shift));
 
   const icon =
     (name: IconName, active: IconName) =>

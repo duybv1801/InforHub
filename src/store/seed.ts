@@ -1,4 +1,5 @@
 import { toDateKey, toMonthKey } from '@/utils';
+import { SAFETY_ITEMS } from './safety';
 import type { Database } from './types';
 
 const DAY = 86_400_000;
@@ -385,5 +386,14 @@ export function createSeed(): Database {
         correct: 5, total: 5, startedAt: ago(2, 1), submittedAt: ago(2, 1) + 210_000,
       },
     ],
+
+    safetyChecks: [
+      {
+        id: 'sc1', userId: 'u-an', date: dateAgo(1), shift: 's1', readByAdmin: true,
+        createdAt: ago(1, -7),
+        entries: SAFETY_ITEMS.map((it) => ({ itemId: it.id, status: it.id === 'fire-trolley' ? 'na' : 'pass' })),
+      },
+    ],
+    tickets: [],
   };
 }
